@@ -1,0 +1,3 @@
+# Project exclude paths
+/intake/target/
+/ledger/target/

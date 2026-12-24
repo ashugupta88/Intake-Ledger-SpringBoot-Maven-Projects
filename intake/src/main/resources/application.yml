@@ -1,0 +1,8 @@
+server:
+  port: 8080
+grpc:
+  port: 9090
+ledger:
+  address: ${LEDGER_ADDRESS:localhost:9091}
+  deadline-ms: ${LEDGER_DEADLINE_MS:1500}
+  seed-file: ${LEDGER_SEED_FILE:../seed/accounts.csv}

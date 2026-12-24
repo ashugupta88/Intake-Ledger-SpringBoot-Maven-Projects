@@ -1,0 +1,134 @@
+// Backend Engineering Exercise — contract
+// Version 1.0 · FROZEN
+//
+// This file is part of the contract. Do not change it. If you believe it is
+// wrong or incomplete, implement what is written and record the issue in your
+// design note under "Contract issues".
+
+syntax = "proto3";
+
+package exercise.instruction.v1;
+
+import "exercise/common/v1/common.proto";
+
+option java_multiple_files = true;
+option java_package = "com.exercise.instruction.v1";
+
+// State machine (the only legal transitions):
+//
+//   (submit)   ──► ACCEPTED   funds reserved in the ledger
+//   (submit)   ──► REJECTED   nothing reserved; terminal
+//   ACCEPTED   ──► SETTLED    ledger reservation committed; terminal
+//   ACCEPTED   ──► CANCELLED  ledger reservation released; terminal
+//
+// Any other transition is FAILED_PRECONDITION with reason INTAKE_ILLEGAL_TRANSITION.
+//
+// Consistency rule: the ledger MUST NOT hold a reservation for which no
+// ACCEPTED instruction exists, and an ACCEPTED instruction MUST have exactly
+// one open reservation. Your design note must explain how you keep this true
+// when the call to the ledger times out with an unknown outcome.
+//
+// Every call from Intake to Ledger MUST carry a deadline. The deadline value
+// is configuration, not code.
+
+service InstructionService {
+  // Submit an instruction to spend from an account.
+  // Returns ACCEPTED or REJECTED; never leaves the instruction in an
+  // intermediate state visible to the client.
+  // Errors (gRPC status, not a REJECTED instruction):
+  //   INVALID_ARGUMENT     malformed request                       INTAKE_INVALID_REQUEST
+  //   ALREADY_EXISTS       client_reference reused with a
+  //                        different payload in this tenant        INTAKE_DUPLICATE_REFERENCE
+  //   UNAVAILABLE          ledger unreachable / deadline exceeded  INTAKE_LEDGER_UNAVAILABLE
+  rpc SubmitInstruction (SubmitInstructionRequest) returns (SubmitInstructionResponse);
+
+  // ACCEPTED -> SETTLED.
+  rpc SettleInstruction (SettleInstructionRequest) returns (SettleInstructionResponse);
+
+  // ACCEPTED -> CANCELLED.
+  rpc CancelInstruction (CancelInstructionRequest) returns (CancelInstructionResponse);
+
+  // Read-only.
+  rpc GetInstruction (GetInstructionRequest) returns (GetInstructionResponse);
+
+  // Server-streaming event feed for one tenant.
+  //
+  //   - Every state change emits exactly one InstructionEvent.
+  //   - sequence is strictly increasing per tenant, starting at 1, no gaps.
+  //   - from_sequence = 0 means "from the beginning". Otherwise the server
+  //     sends every event with sequence > from_sequence, then continues live.
+  //   - A slow consumer must never slow down SubmitInstruction. Your design
+  //     note must state the backpressure policy you chose and why.
+  rpc StreamEvents (StreamEventsRequest) returns (stream InstructionEvent);
+}
+
+enum InstructionState {
+  INSTRUCTION_STATE_UNSPECIFIED = 0;
+  ACCEPTED  = 1;
+  REJECTED  = 2;
+  SETTLED   = 3;
+  CANCELLED = 4;
+}
+
+message SubmitInstructionRequest {
+  exercise.common.v1.Envelope envelope         = 1;
+  string                           client_reference = 2;  // client's own id, max 20 chars, unique per tenant
+  string                           account_id       = 3;
+  exercise.common.v1.Money    amount           = 4;
+}
+
+message SubmitInstructionResponse {
+  string           instruction_id = 1;  // assigned by Intake
+  InstructionState state          = 2;  // ACCEPTED or REJECTED
+  string           reason_code    = 3;  // populated when REJECTED, e.g. INTAKE_INSUFFICIENT_FUNDS
+}
+
+message SettleInstructionRequest {
+  exercise.common.v1.Envelope envelope       = 1;
+  string                           instruction_id = 2;
+}
+
+message SettleInstructionResponse {
+  InstructionState state = 1;  // SETTLED
+}
+
+message CancelInstructionRequest {
+  exercise.common.v1.Envelope envelope       = 1;
+  string                           instruction_id = 2;
+}
+
+message CancelInstructionResponse {
+  InstructionState state = 1;  // CANCELLED
+}
+
+message GetInstructionRequest {
+  exercise.common.v1.Envelope envelope       = 1;
+  string                           instruction_id = 2;
+}
+
+message GetInstructionResponse {
+  string                        instruction_id   = 1;
+  string                        client_reference = 2;
+  string                        account_id       = 3;
+  exercise.common.v1.Money amount           = 4;
+  InstructionState              state            = 5;
+  string                        reason_code      = 6;
+  string                        reservation_id   = 7;  // empty when REJECTED
+  int64                         accepted_at_ns   = 8;
+  int64                         closed_at_ns     = 9;  // 0 while ACCEPTED
+}
+
+message StreamEventsRequest {
+  exercise.common.v1.Envelope envelope      = 1;
+  int64                            from_sequence = 2;
+}
+
+message InstructionEvent {
+  int64            sequence       = 1;
+  string           tenant_id      = 2;
+  string           instruction_id = 3;
+  InstructionState state          = 4;
+  string           reason_code    = 5;
+  string           correlation_id = 6;  // from the command that caused this event
+  int64            occurred_at_ns = 7;  // Intake clock at the moment of the state change
+}

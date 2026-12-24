@@ -1,0 +1,93 @@
+// Backend Engineering Exercise — contract
+// Version 1.0 · FROZEN
+//
+// This file is part of the contract. Do not change it. If you believe it is
+// wrong or incomplete, implement what is written and record the issue in your
+// design note under "Contract issues".
+
+syntax = "proto3";
+
+package exercise.ledger.v1;
+
+import "exercise/common/v1/common.proto";
+
+option java_multiple_files = true;
+option java_package = "com.exercise.ledger.v1";
+
+// Invariant that must hold at all times, for every account:
+//     available = balance - reserved
+//     available >= 0
+//     reserved  >= 0
+//
+// Idempotency: a repeated call with the same (tenant_id, idempotency_key)
+// MUST return the same response as the first call and MUST NOT apply the
+// operation twice. This holds across retries after a client-side timeout.
+//
+// Tenant isolation: an account_id or reservation_id belonging to another
+// tenant is NOT_FOUND, never PERMISSION_DENIED (do not leak existence).
+
+service LedgerService {
+  // Reserve funds against an account. Reduces available, increases reserved.
+  // Errors:
+  //   NOT_FOUND            account unknown in this tenant          LEDGER_ACCOUNT_NOT_FOUND
+  //   FAILED_PRECONDITION  insufficient available funds            LEDGER_INSUFFICIENT_FUNDS
+  //   INVALID_ARGUMENT     amount <= 0                             LEDGER_INVALID_AMOUNT
+  //   INVALID_ARGUMENT     currency differs from the account's     LEDGER_CURRENCY_MISMATCH
+  //   INVALID_ARGUMENT     missing envelope field                  LEDGER_INVALID_ENVELOPE
+  rpc Reserve (ReserveRequest) returns (ReserveResponse);
+
+  // Release a reservation in full. Increases available, decreases reserved.
+  // Errors:
+  //   NOT_FOUND            reservation unknown                     LEDGER_RESERVATION_NOT_FOUND
+  //   FAILED_PRECONDITION  already committed or released           LEDGER_RESERVATION_CLOSED
+  rpc Release (ReleaseRequest) returns (ReleaseResponse);
+
+  // Commit a reservation in full. Decreases balance and reserved.
+  // Errors: as Release.
+  rpc Commit (CommitRequest) returns (CommitResponse);
+
+  // Read-only.
+  //   NOT_FOUND            account unknown in this tenant          LEDGER_ACCOUNT_NOT_FOUND
+  rpc GetBalance (GetBalanceRequest) returns (GetBalanceResponse);
+}
+
+message ReserveRequest {
+  exercise.common.v1.Envelope envelope   = 1;
+  string                           account_id = 2;
+  exercise.common.v1.Money    amount     = 3;
+}
+
+message ReserveResponse {
+  string                        reservation_id  = 1;  // assigned by the ledger; identical on idempotent replay
+  exercise.common.v1.Money available_after = 2;
+}
+
+message ReleaseRequest {
+  exercise.common.v1.Envelope envelope       = 1;
+  string                           reservation_id = 2;
+}
+
+message ReleaseResponse {
+  exercise.common.v1.Money available_after = 1;
+}
+
+message CommitRequest {
+  exercise.common.v1.Envelope envelope       = 1;
+  string                           reservation_id = 2;
+}
+
+message CommitResponse {
+  exercise.common.v1.Money balance_after   = 1;
+  exercise.common.v1.Money available_after = 2;
+}
+
+message GetBalanceRequest {
+  exercise.common.v1.Envelope envelope   = 1;
+  string                           account_id = 2;
+}
+
+message GetBalanceResponse {
+  exercise.common.v1.Money balance   = 1;
+  exercise.common.v1.Money reserved  = 2;
+  exercise.common.v1.Money available = 3;
+}

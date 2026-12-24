@@ -1,0 +1,4 @@
+tenant_id,account_id,currency,balance_minor_units
+T1,ACC-001,SAR,1000000
+T1,ACC-002,SAR,50000
+T2,ACC-001,SAR,750000

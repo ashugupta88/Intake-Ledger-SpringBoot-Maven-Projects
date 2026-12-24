@@ -1,0 +1,15 @@
+services:
+  ledger:
+    build: ./ledger
+    ports: ["8081:8081", "9091:9091"]
+    environment:
+      LEDGER_SEED_FILE: /app/seed/accounts.csv
+    volumes:
+      - ./seed:/app/seed:ro
+  intake:
+    build: ./intake
+    ports: ["8080:8080", "9090:9090"]
+    environment:
+      LEDGER_ADDRESS: ledger:9091
+      LEDGER_DEADLINE_MS: 1500
+    depends_on: [ledger]
